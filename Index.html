@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>学校リンクハブ</title>
+<style>
+:root{color-scheme:light;--ink:#183143;--muted:#506678;--line:#dce6ec;--paper:#fff;--bg:#f3f7f9;--accent:#0f6c63;--deep:#163744;--soft:#e4f3ef;--ring:#0a756b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans JP",Meiryo,sans-serif}
+button,input{font:inherit}button,a,input{outline-offset:3px}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--ring)}
+button{cursor:pointer;color:inherit}button:disabled{cursor:default;opacity:.65}[hidden]{display:none!important}
+.page{max-width:1240px;padding:0 clamp(16px,3vw,38px);margin-inline:auto}
+.hero{background:var(--deep);color:white;border-bottom:4px solid #3a9f91;padding:22px 0 19px}
+.hero .page{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.brand{display:flex;align-items:center;gap:15px;min-width:0}.mark{display:grid;place-items:center;width:46px;height:46px;flex:none;border-radius:13px;background:#28545e;color:#def5ef}
+.mark svg{width:25px;height:25px}.kicker{margin:0 0 2px;color:#a9d7d0;font-size:.71rem;letter-spacing:.15em;font-weight:750}
+h1{margin:0;font-size:clamp(1.25rem,3vw,1.8rem);line-height:1.23}h2{margin:0;font-size:clamp(1.27rem,3vw,1.65rem);line-height:1.35}h3{margin:0;font-size:1.03rem}
+.ghost{border:1px solid #769499;color:#fff;background:none;border-radius:9px;padding:8px 12px;white-space:nowrap}.ghost:hover{background:#28545e}
+.topbar{padding-top:21px;display:grid;grid-template-columns:auto minmax(240px,1fr);align-items:center;gap:14px}
+.switches{display:flex;gap:4px;flex-wrap:wrap;padding:4px;border:1px solid var(--line);border-radius:11px;background:var(--paper)}
+.switches button{border:0;background:none;border-radius:7px;padding:7px 11px;font-weight:680;white-space:nowrap}
+.switches button[aria-pressed="true"]{background:var(--soft);color:#075e55}
+.search{min-width:0;display:flex;align-items:center;gap:8px;padding:4px 8px 4px 12px;border:1px solid #c7d7df;border-radius:11px;background:var(--paper)}
+.search svg{width:19px;height:19px;flex:none;color:var(--muted)}.search input{border:0;background:none;width:100%;min-width:60px;padding:8px 4px;color:var(--ink)}
+.search button{background:none;border:0;color:#286d67;min-height:34px;white-space:nowrap;padding:0 5px}
+.layout{display:grid;grid-template-columns:minmax(182px,242px) minmax(0,1fr);gap:20px;align-items:start;padding:20px 0 38px}
+.side{border:1px solid var(--line);background:var(--paper);border-radius:13px;padding:12px;min-width:0}
+.side-title{margin:1px 5px 8px;color:var(--muted);font-weight:680}.side details summary{cursor:pointer}
+.folder-node{display:grid;grid-template-columns:1fr auto;gap:3px;align-items:stretch;margin:3px 0}.folder-node>button{min-width:0}
+.folder-toggle,.folder-label,.all-folder{background:none;border:0;border-radius:7px;min-height:36px}
+.folder-label,.all-folder{display:flex;align-items:center;text-align:left;gap:7px;padding:5px 7px;width:100%;overflow-wrap:anywhere}
+.folder-label svg,.all-folder svg{width:16px;height:16px;flex:none;color:var(--accent)}
+.folder-label:hover,.folder-toggle:hover,.all-folder:hover{background:#edf4f7}
+.folder-label[aria-current="location"],.all-folder[aria-current="location"]{background:var(--soft);color:#075e55;font-weight:730}
+.folder-toggle{padding:0 5px;min-width:30px;font-size:.9rem;color:var(--muted)}
+.folder-children{grid-column:1 / -1;margin-left:10px;padding-left:6px;border-left:1px solid var(--line);min-width:0}
+.folder-count{margin-left:auto;color:var(--muted);font-size:.75rem;white-space:nowrap}
+.main{min-width:0}.intro{padding:5px 0 12px}.intro p{margin:.35rem 0 0;color:var(--muted)}
+.headerline{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin:4px 0 12px}.count{color:var(--muted);font-size:.82rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,235px),1fr));gap:10px}
+.link-card{min-width:0;display:flex;gap:11px;align-items:flex-start;min-height:113px;background:var(--paper);color:inherit;text-decoration:none;padding:13px;border:1px solid var(--line);border-radius:12px}
+.link-card:hover,.set-card summary:hover,.quick-folder:hover{border-color:#72a69e;background:#fafffe}
+.link-symbol{display:grid;place-items:center;flex:none;width:31px;height:31px;border-radius:8px;background:var(--soft);color:var(--accent)}
+.link-symbol svg,.external svg,.quick-folder svg{width:16px;height:16px}
+.link-text{min-width:0;flex:1;overflow-wrap:anywhere}.link-title{font-weight:740;line-height:1.45}
+.link-desc,.link-path{margin:3px 0 0;font-size:.79rem;color:var(--muted);line-height:1.45}
+.external{flex:none;color:#527786;display:inline-flex;margin-top:2px}.chips{display:flex;gap:4px;flex-wrap:wrap;margin-top:7px}
+.chip{padding:1px 6px;border-radius:6px;background:#edf2f5;color:#405d6e;font-size:.71rem;max-width:100%;overflow-wrap:anywhere}
+.groups{display:flex;flex-wrap:wrap;gap:8px;margin:7px 0 16px}.quick-folder{display:inline-flex;align-items:center;gap:7px;background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:6px 10px;max-width:100%;overflow-wrap:anywhere;text-align:left}
+.quick-folder svg{color:var(--accent);flex:none}.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;color:var(--muted);font-size:.82rem;margin:0 0 9px}
+.crumbs button{border:0;background:none;color:var(--accent);padding:3px;border-radius:4px;overflow-wrap:anywhere}.crumbs button:hover{text-decoration:underline}
+.section+.section{margin-top:24px}
+.set-card{border:1px solid var(--line);background:var(--paper);border-radius:11px;margin-bottom:10px;overflow:hidden}
+.set-card summary{cursor:pointer;padding:12px 14px;font-weight:730;overflow-wrap:anywhere}
+.set-card p{margin:1px 14px 9px;color:var(--muted);overflow-wrap:anywhere}
+.set-card ol{margin:0;padding:0 13px 10px 38px}.set-card li{padding:6px 0;overflow-wrap:anywhere}.set-card a{color:#0b645a;font-weight:650}.set-card li small{display:block;color:var(--muted)}
+.notice{background:white;border:1px solid var(--line);border-radius:11px;padding:12px 14px;margin-bottom:13px;color:var(--muted)}
+.notice.error{border-color:#e2a49b;color:#842f21}.notice button{margin-top:.4rem}.empty{padding:15px;border:1px dashed #c7d7df;border-radius:10px;color:var(--muted);background:#f8fbfc}
+#issues{border-top:1px solid var(--line);padding:10px 0;margin:6px 0 30px;color:var(--muted);font-size:.82rem}
+#issues summary{cursor:pointer}#issues ul{margin:.5rem 0 0;padding-left:1.5rem}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:680px){
+ .topbar{grid-template-columns:1fr;gap:8px;padding-top:13px}.search{order:-1}.switches{justify-content:space-between}
+ .layout{grid-template-columns:1fr;gap:13px;padding-top:13px}.side{padding:8px 9px}.hero{padding:15px 0}
+ .brand{gap:10px}.mark{width:38px;height:38px}.ghost{padding:6px 8px}.link-card{min-height:0}.side-title{margin-block:4px}
+}
+</style>
+</head>
+<body>
+<header class="hero"><div class="page">
+  <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h6l2 2h8v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M8 12h8m-8 3h5"/></svg></span>
+    <div><p class="kicker">SCHOOL LINK HUB</p><h1>学校リンクハブ</h1></div>
+  </div>
+  <button class="ghost" id="reload" type="button" title="スプレッドシートの最新の内容を取得">一覧を更新</button>
+</div></header>
+<main class="page">
+  <div class="topbar">
+    <nav class="switches" aria-label="表示切替">
+      <button id="showHome" type="button" aria-pressed="true">すぐ開く</button>
+      <button id="showAll" type="button" aria-pressed="false">すべてのリンク</button>
+      <button id="showSets" type="button" aria-pressed="false">リンクセット</button>
+    </nav>
+    <div class="search" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4 4"/></svg>
+      <label class="sr-only" for="query">リンクを検索</label>
+      <input id="query" type="search" placeholder="リンクを検索（例：前線、掲示板）" autocomplete="off">
+      <button id="clearSearch" hidden type="button">クリア</button>
+    </div>
+  </div>
+  <div class="layout">
+    <details id="folderPanel" class="side" open>
+      <summary class="side-title">フォルダ</summary>
+      <nav id="tree" aria-label="フォルダの階層"></nav>
+    </details>
+    <section class="main">
+      <div id="status" class="notice" role="status" aria-live="polite">スプレッドシートからリンクを読み込み中…</div>
+      <div id="content" aria-busy="true"></div>
+    </section>
+  </div>
+  <details id="issues" hidden><summary id="issueTitle"></summary><ul id="issueList"></ul></details>
+</main>
+<script>
+'use strict';
+const E=id=>document.getElementById(id);
+const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
+const store={ready:false,view:'home',folder:null,expanded:new Set(),data:{links:[],folders:[],sets:[]},token:0};
+const normalize=s=>String(s||'').normalize('NFKC').toLocaleLowerCase('ja').trim();
+const ICONS={
+  folder:'M4 6a1 1 0 0 1 1-1h5l2 2h7a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z',
+  arrow:'M13 5h6v6m0-6-8 8m6 0v6H5V7h6',
+  link:'M10 13a3 3 0 0 0 4 .5l4-4a3 3 0 0 0-4-4l-2 2m2 3a3 3 0 0 0-4-.5l-4 4a3 3 0 0 0 4 4l2-2',
+  grid:'M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z'
+};
+function icon(name){
+  const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');
+  s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');s.setAttribute('focusable','false');
+  p.setAttribute('d',ICONS[name]);p.setAttribute('fill','none');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.7');p.setAttribute('stroke-linecap','round');p.setAttribute('stroke-linejoin','round');s.append(p);return s;
+}
+const button=(text,cls,fn)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
+function linkTo(link,cls,text) {
+  const a=el('a',cls,text);
+  // The server filters URLs too. This is a second check before setting href.
+  try{
+    const u=new URL(link.url);
+    if(u.protocol==='https:'&&!u.username&&!u.password){a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';}
+  }catch(error){}
+  return a;
+}
+let folderMap=new Map(), children=new Map(), linkMap=new Map(), counts=new Map(), searchEntries=[];
+function trail(id){
+  const arr=[],seen=new Set();
+  while(id&&folderMap.has(id)&&!seen.has(id)){seen.add(id);const f=folderMap.get(id);arr.unshift(f);id=f.parent;}
+  return arr;
+}
+function pathText(id){return trail(id).map(f=>f.title).join(' › ')||'未分類';}
+function rebuild(){
+  folderMap=new Map(store.data.folders.map(f=>[f.id,f]));children=new Map();counts=new Map();
+  linkMap=new Map(store.data.links.map(l=>[l.id,l]));
+  store.data.folders.forEach(f=>{
+    const parent=f.parent||'';
+    if(!children.has(parent))children.set(parent,[]);
+    children.get(parent).push(f);
+  });
+  store.data.links.forEach(l=>trail(l.folder).forEach(f=>counts.set(f.id,(counts.get(f.id)||0)+1)));
+  searchEntries=store.data.links.map(l=>({link:l,words:normalize([l.title,l.description,...(l.tags||[]),pathText(l.folder)].join(' '))}));
+  if(store.folder&&!folderMap.has(store.folder))store.folder=null;
+}
+function setView(view,folder=null){
+  store.view=view;store.folder=folder;
+  E('query').value='';
+  if(folder)trail(folder).forEach(f=>store.expanded.add(f.id));
+  if(matchMedia('(max-width: 680px)').matches)E('folderPanel').open=false;
+  render();
+  E('content').querySelector('h2')?.focus();
+}
+function toggleFolder(id){
+  if(store.expanded.has(id))store.expanded.delete(id);else store.expanded.add(id);
+  renderTree();
+  document.querySelectorAll('[data-tree-toggle]').forEach(b=>{if(b.dataset.treeToggle===id)b.focus({preventScroll:true});});
+}
+function makeTreeNode(folder){
+  const node=el('div','folder-node'), childrenList=children.get(folder.id)||[];
+  const choose=button(null,'folder-label',()=>setView('all',folder.id));
+  choose.append(icon('folder'),el('span','',folder.title),el('span','folder-count',String(counts.get(folder.id)||0)));
+  if(store.view==='all'&&store.folder===folder.id&&!E('query').value.trim())choose.setAttribute('aria-current','location');
+  node.append(choose);
+  if(childrenList.length){
+    const open=store.expanded.has(folder.id),group=el('div','folder-children');
+    group.id='tree-children-'+folder.id;group.hidden=!open;
+    const toggle=button(open?'▾':'▸','folder-toggle',()=>toggleFolder(folder.id));
+    toggle.setAttribute('aria-label',(open?'閉じる：':'展開する：')+folder.title);
+    toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-controls',group.id);toggle.dataset.treeToggle=folder.id;
+    if(open)childrenList.forEach(f=>group.append(makeTreeNode(f)));
+    node.append(toggle,group);
+  }
+  return node;
+}
+function renderTree(){
+  const tree=E('tree');tree.replaceChildren();
+  if(!store.ready)return;
+  const all=button(null,'all-folder',()=>setView('all'));
+  all.append(icon('grid'),el('span','','すべてのフォルダ'));
+  if(store.view==='all'&&store.folder===null&&!E('query').value.trim())all.setAttribute('aria-current','location');
+  tree.append(all);(children.get('')||[]).forEach(f=>tree.append(makeTreeNode(f)));
+}
+function card(link){
+  const a=linkTo(link,'link-card'),sym=el('span','link-symbol'),text=el('div','link-text'),arrow=el('span','external');
+  sym.append(icon('link'));arrow.append(icon('arrow'));
+  text.append(el('div','link-title',link.title),el('div','link-path',pathText(link.folder)));
+  if(link.description)text.append(el('p','link-desc',link.description));
+  if(link.tags?.length){const tags=el('div','chips');link.tags.slice(0,5).forEach(t=>tags.append(el('span','chip',t)));text.append(tags);}
+  a.append(sym,text,arrow);
+  const sr=el('span','sr-only','（新しいタブ）');a.append(sr);
+  return a;
+}
+function header(parent,title,description,count){
+  const intro=el('div','intro'),wrap=el('div','headerline');
+  const h=el('h2','',title);h.tabIndex=-1;wrap.append(h);
+  if(count!=null)wrap.append(el('span','count',count));
+  intro.append(wrap);if(description)intro.append(el('p','',description));parent.append(intro);
+}
+function grid(parent,list,emptyText){
+  if(!list.length){parent.append(el('p','empty',emptyText));return;}
+  const box=el('div','grid');list.forEach(l=>box.append(card(l)));parent.append(box);
+}
+function quick(parent,folders){
+  if(!folders.length)return;
+  const row=el('div','groups');
+  folders.forEach(f=>{const b=button(null,'quick-folder',()=>setView('all',f.id));
+    b.append(icon('folder'),el('span','',f.title));row.append(b);});
+  parent.append(row);
+}
+function showHome(parent){
+  const pins=store.data.links.filter(l=>l.pinned), block=el('section','section');
+  header(block,'すぐ開く','学校でよく使うリンクをここに固定できます。',pins.length+'件');
+  grid(block,pins,'固定リンクはありません。管理用シートの「固定ピン」を TRUE にしてください。');parent.append(block);
+  const jump=el('section','section');jump.append(el('h3','','フォルダから探す'));quick(jump,children.get('')||[]);parent.append(jump);
+}
+function showAll(parent){
+  const chosen=folderMap.get(store.folder), path=trail(chosen?.id);
+  if(path.length){
+    const crumbs=el('nav','crumbs');crumbs.setAttribute('aria-label','現在のフォルダ');
+    crumbs.append(button('すべて',null,()=>setView('all')));
+    path.forEach((f,i)=>{crumbs.append(el('span','','›'),i===path.length-1?el('span','',f.title):button(f.title,null,()=>setView('all',f.id)));});
+    parent.append(crumbs);
+  }
+  const links=store.data.links.filter(l=>!chosen||trail(l.folder).some(f=>f.id===chosen.id));
+  header(parent,chosen?.title||'すべてのリンク',chosen?'下位フォルダのリンクも含めています。':'左のフォルダ、または検索から絞り込めます。',links.length+'件');
+  if(chosen)quick(parent,children.get(chosen.id)||[]);
+  grid(parent,links,'表示できるリンクがありません。');
+}
+function showSets(parent){
+  header(parent,'リンクセット','授業や定例業務で使うリンクを、登録した順に開けます。');
+  if(!store.data.sets.length){parent.append(el('p','empty','リンクセットはまだありません。'));return;}
+  store.data.sets.forEach(set=>{
+    const detail=el('details','set-card'),head=el('summary','',set.title+'（'+set.entries.length+'件）');
+    detail.append(head);if(set.description)detail.append(el('p','',set.description));
+    if(!set.entries.length)detail.append(el('p','','このセットに表示できるリンクがありません。'));
+    else{
+      const list=el('ol');set.entries.forEach(item=>{
+        const link=linkMap.get(item.linkId);if(!link)return;
+        const li=el('li'),a=linkTo(link,null,link.title);
+        a.append(el('span','sr-only','（新しいタブ）'));li.append(a);
+        if(item.note)li.append(el('small','',item.note));list.append(li);
+      });detail.append(list);
+    }
+    parent.append(detail);
+  });
+}
+function render(){
+  if(!store.ready)return;
+  const content=E('content'), query=normalize(E('query').value);
+  E('clearSearch').hidden=!query;
+  E('showHome').setAttribute('aria-pressed',String(!query&&store.view==='home'));
+  E('showAll').setAttribute('aria-pressed',String(!query&&store.view==='all'));
+  E('showSets').setAttribute('aria-pressed',String(!query&&store.view==='sets'));
+  content.replaceChildren();
+  if(query){
+    const tokens=query.split(/\s+/),list=searchEntries.filter(x=>tokens.every(t=>x.words.includes(t))).map(x=>x.link);
+    header(content,'検索結果','すべてのフォルダのリンク名・タグ・説明を検索します。',list.length+'件');
+    grid(content,list,'一致するリンクがありません。別のキーワードをお試しください。');
+  }else if(store.view==='sets')showSets(content);
+  else if(store.view==='all')showAll(content);
+  else showHome(content);
+  renderTree();
+}
+function showStatus(message,error=false){
+  const status=E('status');status.hidden=!message;status.classList.toggle('error',error);
+  status.textContent=message||'';
+  if(error){const retry=button('再試行','quick-folder',load);status.append(el('br'),retry);}
+}
+function showIssues(data){
+  const panel=E('issues'),list=E('issueList');panel.hidden=!data.warningCount;panel.open=false;
+  E('issueTitle').textContent='登録データの確認（'+data.warningCount+'件）';
+  list.replaceChildren();(data.warnings||[]).forEach(s=>list.append(el('li','',s)));
+  if(data.warningCount>(data.warnings||[]).length)list.append(el('li','','ほか '+(data.warningCount-data.warnings.length)+'件'));
+}
+function load(){
+  const token=++store.token;E('reload').disabled=true;E('content').setAttribute('aria-busy','true');
+  showStatus('スプレッドシートからリンクを読み込み中…');
+  const done=(d)=>{
+    if(token!==store.token)return;
+    E('reload').disabled=false;E('content').setAttribute('aria-busy','false');
+    if(!d?.ok){showStatus(d?.error||'リンク一覧を取得できませんでした。',true);return;}
+    store.data=d;store.ready=true;rebuild();showIssues(d);showStatus('');render();
+  };
+  try{
+    if(!window.google?.script?.run){done({ok:false,error:'GASでデプロイしたWebアプリのURLから開いてください。'});return;}
+    google.script.run.withSuccessHandler(done).withFailureHandler(()=>done(null)).getSchoolLinkHub();
+  }catch(error){done(null);}
+}
+E('reload').onclick=load;
+E('showHome').onclick=()=>setView('home');
+E('showAll').onclick=()=>setView('all');
+E('showSets').onclick=()=>setView('sets');
+E('query').oninput=render;
+E('clearSearch').onclick=()=>{E('query').value='';render();E('query').focus();};
+E('query').addEventListener('keydown',e=>{if(e.key==='Escape'&&E('query').value){E('query').value='';render();}});
+if(matchMedia('(max-width: 680px)').matches)E('folderPanel').open=false;
+load();
+</script>
+</body>
+</html>
