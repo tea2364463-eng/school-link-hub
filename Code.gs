@@ -4,6 +4,7 @@
  */
 const HUB_BOOK_PROPERTY_ = 'SCHOOL_LINK_HUB_SPREADSHEET_ID';
 const HUB_MAX_ROWS_ = 3000;
+const HUB_ADMIN_PROPERTY_ = 'SCHOOL_LINK_HUB_ADMIN_EMAIL';
 const HUB_SCHEMAS_ = [
   {key:'folders', name:'フォルダ', headers:['フォルダID','フォルダ名','親フォルダID','表示順','表示'], sample:[
     ['lessons','授業','',10,true],['science','中２理科','lessons',10,true],['weather','気象','science',10,true],
@@ -57,6 +58,8 @@ function setupSchoolLinkHub() {
     });
     SpreadsheetApp.flush();
     props.setProperty(HUB_BOOK_PROPERTY_,book.getId());
+    const email=hubNormalizeEmail_(Session.getEffectiveUser().getEmail());
+    if(email&&!props.getProperty(HUB_ADMIN_PROPERTY_))props.setProperty(HUB_ADMIN_PROPERTY_,email);
     console.info('学校リンクハブの初期設定が完了しました。既存シートの入力内容は変更していません。');
   } finally {lock.releaseLock();}
 }
@@ -68,32 +71,123 @@ function hubCheckHeaders_(sheet,def) {
   }
 }
 
+function hubNormalizeEmail_(email){return String(email||'').trim().toLowerCase();}
+function hubCanEdit_(){
+  try {
+    const user=hubNormalizeEmail_(Session.getActiveUser().getEmail());
+    const admin=hubNormalizeEmail_(PropertiesService.getScriptProperties().getProperty(HUB_ADMIN_PROPERTY_));
+    return !!user&&!!admin&&user===admin;
+  }catch(error){return false;}
+}
+
+function hubRead_(id){
+  const book=SpreadsheetApp.openById(id), table={}, tabs={};
+  HUB_SCHEMAS_.forEach(def=>{
+    const sheet=book.getSheetByName(def.name);
+    if(!sheet)throw new Error('「'+def.name+'」タブが見つかりません。setupSchoolLinkHub を実行してください。');
+    const last=sheet.getLastRow();
+    if(last>HUB_MAX_ROWS_+1)throw new Error('「'+def.name+'」の入力行が '+HUB_MAX_ROWS_+' 行を超えています。');
+    const rows=sheet.getRange(1,1,Math.max(1,last),def.headers.length).getValues();
+    if(!def.headers.every((title,i)=>String(rows[0][i]||'').trim()===title)){
+      throw new Error('「'+def.name+'」の見出しがREADMEと一致していません。');
+    }
+    table[def.key]=rows.slice(1);tabs[def.key]=sheet;
+  });
+  return {table,tabs};
+}
+
+function hubRevision_(table){
+  const raw=JSON.stringify([table.folders,table.links]);
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,raw,Utilities.Charset.UTF_8)
+    .map(n=>(n&255).toString(16).padStart(2,'0')).join('');
+}
+
+function hubResponse_(table,canEdit){
+  return {ok:true,...hubNormalize_(table),canEdit,revision:canEdit?hubRevision_(table):null};
+}
+
 function getSchoolLinkHub() {
   const id=PropertiesService.getScriptProperties().getProperty(HUB_BOOK_PROPERTY_);
   if(!id)return {ok:false,error:'管理用スプレッドシートから setupSchoolLinkHub を実行してください。'};
-  try {
-    const book=SpreadsheetApp.openById(id), table={};
-    HUB_SCHEMAS_.forEach(def=>{
-      const sheet=book.getSheetByName(def.name);
-      if(!sheet)throw new Error('「'+def.name+'」タブが見つかりません。setupSchoolLinkHub を実行してください。');
-      const last=sheet.getLastRow();
-      if(last>HUB_MAX_ROWS_+1)throw new Error('「'+def.name+'」の入力行が '+HUB_MAX_ROWS_+' 行を超えています。');
-      const rows=sheet.getRange(1,1,Math.max(1,last),def.headers.length).getDisplayValues();
-      if(!def.headers.every((title,i)=>String(rows[0][i]||'').trim()===title)){
-        throw new Error('「'+def.name+'」の見出しがREADMEと一致していません。');
-      }
-      table[def.key]=rows.slice(1);
-    });
-    return {ok:true,...hubNormalize_(table)};
-  } catch (error) {
-    // 内部のアクセス情報はWeb画面へ返さない。
+  try {return hubResponse_(hubRead_(id).table,hubCanEdit_());}
+  catch (error) {
     const m=String(error?.message||'');
     const safe=/^「(?:フォルダ|リンク|リンクセット|セット内リンク)」(?:タブが|の入力行が|の見出しが)/.test(m);
     return {ok:false,error:safe?m:'リンク一覧を取得できませんでした。管理用シートのアクセス権を確認してください。'};
   }
 }
 
-function hubNormalize_(table) {
+function hubMovePlan_(snapshot,move){
+  if(!move||!['folder','link'].includes(move.kind)||!['root','inside','before','after'].includes(move.place))return {error:'移動先を指定してください。'};
+  const isFolder=move.kind==='folder', key=isFolder?'folders':'links', parents=isFolder?'parent':'folder';
+  const list=snapshot[key], source=list.find(x=>x.id===move.id);
+  if(!source)return {error:'移動する項目が見つかりません。'};
+  const folders=new Map(snapshot.folders.map(x=>[x.id,x]));
+  const target=(move.place==='before'||move.place==='after')?list.find(x=>x.id===move.target):null;
+  if((move.place==='before'||move.place==='after')&&!target)return {error:'移動先は同じ種類の行を選んでください。'};
+  if(target?.id===source.id)return {key,patches:[]};
+  if(move.place==='inside'&&!folders.has(move.target))return {error:'移動先のフォルダが見つかりません。'};
+  const parent=move.place==='root'?'':move.place==='inside'?move.target:target[parents];
+  if(isFolder){
+    let walk=parent;
+    while(walk){
+      if(walk===source.id)return {error:'フォルダを自分自身や、その下位フォルダへ移すことはできません。'};
+      walk=folders.get(walk)?.parent||'';
+    }
+  }
+  const existing=list.filter(x=>x[parents]===parent), peers=existing.filter(x=>x.id!==source.id);
+  const index=target?peers.findIndex(x=>x.id===target.id)+(move.place==='after'?1:0):peers.length;
+  if(source[parents]===parent&&existing[index]?.id===source.id)return {key,patches:[]};
+  const left=peers[index-1]?.order, right=peers[index]?.order;
+  const middle=left!=null&&right!=null?left/2+right/2:left!=null?left+10:right!=null?right-10:10;
+  const parentCol=isFolder?2:3, orderCol=isFolder?3:7;
+  const patches=[];
+  if(source[parents]!==parent)patches.push({row:source.row,col:parentCol,value:parent});
+  if(Number.isFinite(middle)&&(left==null||middle>left)&&(right==null||middle<right)){
+    patches.push({row:source.row,col:orderCol,value:middle});
+  }else{
+    if(peers.length>120)return {error:'このフォルダでは表示順の調整が必要です。シートで表示順に間隔を空けてから再試行してください。'};
+    peers.splice(index,0,source);
+    peers.forEach((item,i)=>patches.push({row:item.row,col:orderCol,value:(i+1)*10}));
+  }
+  return {key,patches};
+}
+
+function moveSchoolHubItem(move){
+  // run-as-owner のWebアプリでも、ブラウザの編集ボタンだけを信用しない。
+  if(!hubCanEdit_())return {ok:false,error:'並べ替えは、初期設定を実行したアカウントで、ログインを確認できるときだけ使えます。'};
+  if(!move||typeof move.id!=='string'||typeof move.revision!=='string')return {ok:false,error:'移動する項目を指定してください。'};
+  const id=PropertiesService.getScriptProperties().getProperty(HUB_BOOK_PROPERTY_);
+  if(!id)return {ok:false,error:'初期設定が必要です。'};
+  const lock=LockService.getScriptLock();
+  let locked=false;
+  try{
+    lock.waitLock(15000);locked=true;
+    const {table,tabs}=hubRead_(id);
+    if(hubRevision_(table)!==move.revision)return {ok:false,stale:true,error:'シートが別の場所で更新されました。一覧を更新してから再試行してください。'};
+    const plan=hubMovePlan_(hubNormalize_(table,true),move);
+    if(plan.error)return {ok:false,error:plan.error};
+    const cells=plan.patches.map(p=>{
+      const range=tabs[plan.key].getRange(p.row+2,p.col+1);
+      return {range,...p,valueBefore:table[plan.key][p.row][p.col]};
+    });
+    if(cells.some(p=>p.range.getFormula()))return {ok:false,error:'移動先の「フォルダID」または「表示順」に数式があります。シート側で調整してください。'};
+    const applied=[];
+    try{
+      cells.forEach(p=>{applied.push(p);p.range.setValue(p.value);});
+      if(cells.length)SpreadsheetApp.flush();
+    }catch(error){
+      try{applied.reverse().forEach(p=>p.range.setValue(p.valueBefore));SpreadsheetApp.flush();}
+      catch(rollback){return {ok:false,stale:true,error:'並べ替えを完了できませんでした。一覧を更新し、シートの設定を確認してください。'};}
+      return {ok:false,error:'並べ替えに失敗しました。変更前の状態に戻しました。'};
+    }
+    cells.forEach(p=>{table[plan.key][p.row][p.col]=p.value;});
+    return hubResponse_(table,true);
+  }catch(error){return {ok:false,error:'並べ替えを保存できませんでした。少し待ってから再試行してください。'};}
+  finally{if(locked)lock.releaseLock();}
+}
+
+function hubNormalize_(table,detailed=false) {
   const messages=[];
   const note=(tab,i,message)=>messages.push(tab+' '+(i+2)+'行目：'+message);
   const val=(x)=>String(x==null?'':x).trim();
@@ -137,7 +231,7 @@ function hubNormalize_(table) {
     return true;
   };
   const folders=[...rawFolders.values()].filter(f=>visibleFolder(f.id)).sort(sorter)
-    .map(({id,title,parent})=>({id,title,parent}));
+    .map(({id,title,parent,order,row})=>detailed?{id,title,parent,order,row}:{id,title,parent});
 
   (table.links||[]).forEach((row,i)=>{
     if(!nonempty(row)||!active(row[8]))return;
@@ -169,6 +263,6 @@ function hubNormalize_(table) {
   });
   const sets=[...rawSets.values()].sort(sorter).map(({id,title,description,entries})=>({id,title,description,
     entries:entries.sort(sorter).map(({linkId,note})=>({linkId,note}))}));
-  return {folders,links:[...links.values()].sort(sorter).map(({order,row,...link})=>link),sets,
+  return {folders,links:[...links.values()].sort(sorter).map(({order,row,...link})=>detailed?{...link,order,row}:link),sets,
     warnings:messages.slice(0,8),warningCount:messages.length};
 }
