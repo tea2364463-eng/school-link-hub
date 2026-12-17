@@ -8,7 +8,7 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans JP",Meiryo,sans-serif}
 button,input{font:inherit}button,a,input{outline-offset:3px}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--ring)}
 button{cursor:pointer;color:inherit}button:disabled{cursor:default;opacity:.65}[hidden]{display:none!important}
-.page{max-width:1240px;padding:0 clamp(16px,3vw,38px);margin-inline:auto}
+.page{width:100%;padding:0 clamp(12px,2vw,32px);margin-inline:auto}
 .hero{background:var(--deep);color:white;border-bottom:4px solid #3a9f91;padding:22px 0 19px}
 .hero .page{display:flex;justify-content:space-between;align-items:center;gap:16px}
 .brand{display:flex;align-items:center;gap:15px;min-width:0}.mark{display:grid;place-items:center;width:46px;height:46px;flex:none;border-radius:13px;background:#28545e;color:#def5ef}
@@ -106,6 +106,24 @@ h1{margin:0;font-size:clamp(1.25rem,3vw,1.8rem);line-height:1.23}h2{margin:0;fon
  #content[data-cols="3"] .external svg{width:12px;height:12px}
  .sort-row{margin-left:min(calc(var(--level,0) * 10px),25%)}
 }
+.manage-actions,.edit-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.manage-actions button,.edit-actions button,.edit-row{border:1px solid #9fbcb9;background:white;color:#145851;border-radius:7px;padding:6px 11px;min-height:36px}
+.manage-actions .primary,.edit-actions .primary{background:#146b61;color:white;border-color:#146b61;font-weight:700}
+.manage-actions .arrange-button[aria-pressed="true"]{background:var(--soft);color:#075e55}
+.edit-access{font-size:.85rem;color:var(--muted);max-width:620px}.edit-access summary{cursor:pointer}
+.edit-access p{margin:.3rem 0 0}
+.edit-row{margin-left:auto;flex:none;font-size:.82rem;padding:3px 9px;min-height:32px}
+.sort-row strong{flex:1}
+#editDialog{width:min(520px,calc(100% - 24px));max-height:calc(100% - 24px);padding:clamp(14px,4vw,24px);border:1px solid var(--line);border-radius:13px;color:var(--ink)}
+#editDialog::backdrop{background:#112d42aa}
+#editForm{display:grid;gap:10px}
+.edit-field{display:grid;gap:4px;font-weight:650;min-width:0}
+.edit-field input:not([type="checkbox"]),.edit-field select,.edit-field textarea{width:100%;font:inherit;color:var(--ink);padding:7px 9px;border:1px solid #9eb6c3;border-radius:7px;background:white}
+.edit-check{display:flex;align-items:center;gap:5px}.edit-check input{width:18px;height:18px}
+.edit-context{font-size:.84rem;color:var(--muted);margin:0}
+.edit-actions{justify-content:flex-end}
+.edit-message{color:#8e3025;margin:0;overflow-wrap:anywhere}
+.hidden-editor{margin-top:16px;border-top:1px solid var(--line);padding:12px 0}.hidden-editor summary{cursor:pointer;margin-bottom:8px}
 </style>
 </head>
 <body>
@@ -136,8 +154,14 @@ h1{margin:0;font-size:clamp(1.25rem,3vw,1.8rem);line-height:1.23}h2{margin:0;fon
       <button type="button" data-columns="2" aria-pressed="false">２列</button>
       <button type="button" data-columns="3" aria-pressed="false">３列</button>
     </div>
-    <button type="button" id="arrangeButton" class="arrange-button" aria-pressed="false" hidden>並べ替え</button>
+    <div id="manageActions" class="manage-actions" hidden>
+      <button type="button" id="addFolder">＋ フォルダを追加</button>
+      <button type="button" id="addLink" class="primary">＋ リンクを追加</button>
+      <button type="button" id="arrangeButton" class="arrange-button" aria-pressed="false">編集・並べ替え</button>
+    </div>
+    <details id="editAccess" class="edit-access" hidden><summary>閲覧モード（編集できない理由）</summary><p id="editAccessReason"></p></details>
   </div>
+  <div class="sr-only" role="status" id="editToast"></div>
   <div class="layout" id="hubLayout">
     <details id="folderPanel" class="side" open>
       <summary class="side-title">フォルダ</summary>
@@ -150,6 +174,27 @@ h1{margin:0;font-size:clamp(1.25rem,3vw,1.8rem);line-height:1.23}h2{margin:0;fon
   </div>
   <details id="issues" hidden><summary id="issueTitle"></summary><ul id="issueList"></ul></details>
 </main>
+<dialog id="editDialog" aria-labelledby="editHeading">
+  <form id="editForm">
+    <h2 id="editHeading"></h2>
+    <label class="edit-field">名前<input id="editName" required maxlength="160" autofocus></label>
+    <div id="editLinkFields">
+      <label class="edit-field">リンク先URL<input id="editUrl" type="url" placeholder="https://…" maxlength="1800"></label>
+      <label class="edit-field">説明（任意）<textarea id="editDescription" rows="2" maxlength="600"></textarea></label>
+      <label class="edit-field">タグ・別名（任意）<input id="editTags" placeholder="気象, 投影" maxlength="400"></label>
+    </div>
+    <label class="edit-field"><span id="editParentLabel">フォルダ</span><select id="editParent"></select></label>
+    <label class="edit-check" id="editPinLabel"><input type="checkbox" id="editPin">「すぐ開く」に固定</label>
+    <label class="edit-check"><input type="checkbox" id="editEnabled">一覧に表示する</label>
+    <p class="edit-context">非表示はリンク先の共有権限を変更しません。フォルダを非表示にすると中身も一覧に出なくなります。</p>
+    <p class="edit-message" id="editMessage" role="alert" hidden></p>
+    <div class="edit-actions">
+      <button type="button" id="editRefresh" hidden>最新を取得</button>
+      <button type="button" id="editCancel">キャンセル</button>
+      <button type="submit" id="editSave" class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
 <script>
 'use strict';
 const E=id=>document.getElementById(id);
@@ -180,10 +225,10 @@ function linkTo(link,cls,text) {
 let folderMap=new Map(), children=new Map(), linkMap=new Map(), counts=new Map(), searchEntries=[];
 let columnsPreference=null;
 try{const saved=Number(localStorage.getItem('school-link-hub-columns'));if([1,2,3].includes(saved))columnsPreference=saved;}catch(error){}
-const narrowHub=matchMedia('(max-width: 680px)');
+const narrowHub=matchMedia('(max-width: 680px)'),wideHub=matchMedia('(min-width: 1400px)');
 const sorting={on:false,saving:false,refreshing:false,selection:null,notice:'',error:false,drag:null,muteUntil:0,frame:0};
 function updateColumns(){
-  const count=columnsPreference||(narrowHub.matches?1:2);
+  const count=columnsPreference||(narrowHub.matches?1:wideHub.matches?3:2);
   E('content').style.setProperty('--hub-cols',count);E('content').dataset.cols=count;
   E('columnChooser').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.columns)===count)));
 }
@@ -192,7 +237,7 @@ E('columnChooser').querySelectorAll('button').forEach(b=>b.onclick=()=>{
   try{localStorage.setItem('school-link-hub-columns',String(columnsPreference));}catch(error){}
   updateColumns();
 });
-narrowHub.addEventListener('change',updateColumns);
+narrowHub.addEventListener('change',updateColumns);wideHub.addEventListener('change',updateColumns);
 updateColumns();
 function trail(id){
   const arr=[],seen=new Set();
@@ -351,7 +396,7 @@ function sortRow(kind,item,level){
   handle.addEventListener('pointerup',dragFinish);
   handle.addEventListener('pointercancel',dragCancel);
   handle.addEventListener('lostpointercapture',dragCancel);
-  row.append(handle,icon(kind==='folder'?'folder':'link'),el('strong','',item.title));
+  row.append(handle,icon(kind==='folder'?'folder':'link'),el('strong','',item.title),makeEditButton(kind,item));
   return row;
 }
 function renderSort(parent){
@@ -396,6 +441,7 @@ function renderSort(parent){
   sortRows('',list,0);
   if(!list.childElementCount)list.append(el('p','empty','まだ並べ替えられる項目がありません。'));
   parent.append(list);
+  renderHidden(parent);
 }
 function dragStart(e,kind,item){
   if(sorting.saving||sorting.refreshing||sorting.drag||e.button!==0)return;
@@ -488,12 +534,144 @@ E('arrangeButton').onclick=()=>{
   E('query').value='';render();E('content').querySelector('h2')?.focus();
 };
 
+
+const editing={kind:'',id:'',busy:false,active:null,stale:false,revision:null};
+function editorList(kind){return store.data.editor?.[kind==='folder'?'folders':'links']||[];}
+function makeEditButton(kind,item){
+  const b=button('編集','edit-row',()=>openEditor(kind,item.id));
+  b.setAttribute('aria-label','編集：'+item.title);b.dataset.editId=item.id;b.dataset.editKind=kind;
+  b.disabled=sorting.saving||sorting.refreshing;
+  return b;
+}
+function renderHidden(parent){
+  const entries=['folder','link'].flatMap(kind=>editorList(kind).filter(item=>!item.visible).map(item=>({kind,item})));
+  if(!entries.length)return;
+  const details=el('details','hidden-editor');details.open=editing.active&&editing.id&&entries.some(x=>x.item.id===editing.id);
+  details.append(el('summary','','非表示のフォルダ・リンク（'+entries.length+'件）'));
+  entries.forEach(({kind,item})=>{
+    const row=el('div','sort-row');row.dataset.kind=kind;
+    row.append(icon(kind==='folder'?'folder':'link'),el('strong','',item.title),
+      el('small','',item.enabled?'親フォルダが非表示':'非表示'),makeEditButton(kind,item));details.append(row);
+  });
+  parent.append(details);
+}
+function editorParentOptions(value){
+  const folders=editorList('folder'), lookup=new Map(folders.map(f=>[f.id,f])), select=E('editParent');
+  select.replaceChildren();
+  function path(id){
+    const stack=[], seen=new Set();
+    while(id&&!seen.has(id)&&lookup.has(id)){
+      seen.add(id);const f=lookup.get(id);stack.unshift(f.title);id=f.parent;
+    }
+    return {title:stack.join(' › '),ids:seen};
+  }
+  function opt(value,label){const o=el('option','',label);o.value=value;select.append(o);}
+  opt('',editing.kind==='folder'?'最上位':'未分類');
+  folders.forEach(f=>{
+    const p=path(f.id);
+    if(editing.kind==='folder'&&p.ids.has(editing.id))return;
+    opt(f.id,p.title+(f.visible?'':'（非表示）'));
+  });
+  const exists=Array.from(select.options).some(o=>o.value===value);
+  if(!exists){opt(value,'移動先がなくなりました。別の場所を選択してください。');select.lastElementChild.disabled=true;}
+  select.value=value;
+}
+function editFeedback(message,refresh=false){
+  E('editMessage').textContent=message;E('editMessage').hidden=!message;E('editRefresh').hidden=!refresh;
+}
+function editBusy(busy){
+  editing.busy=busy;
+  for(const x of E('editForm').querySelectorAll('input,select,textarea,button'))x.disabled=busy;
+  E('editUrl').disabled=busy||editing.kind==='folder';
+  E('editSave').disabled=busy||editing.stale;
+  E('editSave').textContent=busy?'処理中…':'保存';
+}
+function openEditor(kind,id=''){
+  if(!store.data.canEdit||sorting.saving||sorting.refreshing||editing.busy)return;
+  const item=id?editorList(kind).find(x=>x.id===id):null;
+  if(id&&!item)return;
+  Object.assign(editing,{kind,id,active:document.activeElement,stale:false,revision:store.data.revision});
+  const link=kind==='link';
+  E('editHeading').textContent=(link?'リンク':'フォルダ')+(id?'を編集':'を追加');
+  E('editName').value=item?.title||'';
+  E('editUrl').value=item?.url||'';E('editUrl').required=link;
+  E('editDescription').value=item?.description||'';E('editTags').value=item?.tags||'';
+  E('editLinkFields').hidden=!link;E('editPinLabel').hidden=!link;
+  E('editPin').checked=!!item?.pinned;
+  E('editEnabled').checked=item?.enabled??true;
+  E('editParentLabel').textContent=link?'所属フォルダ':'親フォルダ';
+  editorParentOptions(item?(link?item.folder:item.parent):(store.folder||''));
+  editFeedback('');editBusy(false);E('editDialog').showModal();E('editName').focus();
+}
+function editRefresh(){
+  if(editing.busy||!editing.stale)return;
+  const parent=E('editParent').value;
+  editBusy(true);
+  const done=d=>{
+    editBusy(false);
+    if(!d?.ok||!d.canEdit){editFeedback(d?.error||'管理者として最新の一覧を取得できませんでした。',true);return;}
+    store.data=d;rebuild();showIssues(d);render();
+    if(editing.id&&!editorList(editing.kind).some(x=>x.id===editing.id)){
+      editFeedback('この項目は最新の一覧にありません。キャンセルして一覧を確認してください。');return;
+    }
+    editorParentOptions(parent);editing.revision=d.revision;editing.stale=false;editBusy(false);
+    editFeedback(editing.id?'最新の一覧を取得しました。別の場所で編集された可能性があります。入力内容で上書きしてよいか確認してから保存してください。':'最新の一覧を取得しました。移動先を確かめて保存してください。');
+  };
+  try{google.script.run.withSuccessHandler(done).withFailureHandler(()=>done(null)).getSchoolLinkHub();}
+  catch(error){done(null);}
+}
+E('addFolder').onclick=()=>openEditor('folder');E('addLink').onclick=()=>openEditor('link');
+E('editRefresh').onclick=editRefresh;
+E('editCancel').onclick=()=>E('editDialog').close();
+E('editDialog').addEventListener('cancel',e=>{if(editing.busy)e.preventDefault();});
+E('editDialog').addEventListener('close',()=>{
+  const previous=editing.active;editing.active=null;
+  if(previous?.isConnected){previous.focus();return;}
+  const row=Array.from(document.querySelectorAll('[data-edit-id]')).find(x=>x.dataset.editId===editing.id&&x.dataset.editKind===editing.kind&&x.getClientRects().length);
+  (row||(editing.kind==='folder'?E('addFolder'):E('addLink')))?.focus();
+});
+E('editForm').onsubmit=e=>{
+  e.preventDefault();
+  if(editing.busy||editing.stale)return;
+  if(E('editParent').selectedOptions[0]?.disabled){editFeedback('移動先を選び直してください。');return;}
+  const request={kind:editing.kind,id:editing.id,revision:editing.revision,title:E('editName').value,
+    parent:E('editParent').value,url:E('editUrl').value,description:E('editDescription').value,
+    tags:E('editTags').value,pinned:E('editPin').checked,enabled:E('editEnabled').checked};
+  editFeedback('');editBusy(true);
+  const done=d=>{
+    if(!d?.ok){editing.stale=!!d?.stale;editBusy(false);
+      editFeedback(d?.error||'保存できませんでした。再試行してください。',editing.stale);return;}
+    editBusy(false);editing.id=d.savedId;store.data=d;rebuild();showIssues(d);
+    sorting.notice='保存しました。';sorting.error=false;
+    // 保存した場所が画面からすぐ分かるよう、閲覧モードでは所属フォルダを開く。
+    if(!sorting.on){
+      const item=(editing.kind==='folder'?d.folders:d.links).find(x=>x.id===d.savedId);
+      if(item){
+        const dest=editing.kind==='folder'?item.id:item.folder;
+        store.view='all';store.folder=dest||null;E('query').value='';
+        if(dest)trail(dest).forEach(f=>store.expanded.add(f.id));
+      }
+    }
+    render();E('editDialog').close();
+    E('editToast').textContent='保存しました。';
+  };
+  try{google.script.run.withSuccessHandler(done).withFailureHandler(()=>done(null)).saveSchoolHubItem(request);}
+  catch(error){done(null);}
+};
+
 function render(){
   if(!store.ready)return;
   const content=E('content'), query=normalize(E('query').value);
   if(!store.data.canEdit)sorting.on=false;
-  E('arrangeButton').hidden=!store.data.canEdit;
-  E('arrangeButton').textContent=sorting.on?'並べ替えを終了':'並べ替え';
+  E('manageActions').hidden=!store.data.canEdit;
+  E('editAccess').hidden=!!store.data.canEdit;
+  E('editAccessReason').textContent={
+    setup:'管理者が未登録です。初期設定した学校アカウントで Apps Script の setupSchoolLinkHub を一度実行してください。',
+    identity:'Google がログイン中のアカウントをアプリに通知していないため、編集を許可できません。初期設定に使った学校アカウントでデプロイ済みのURLを開いてください。',
+    viewer:'編集するには、初期設定を実行した管理者の学校アカウントで開いてください。'
+  }[store.data.editStatus]||'編集は管理者のみ利用できます。';
+  for(const id of ['addFolder','addLink'])E(id).disabled=sorting.saving||sorting.refreshing;
+  E('arrangeButton').textContent=sorting.on?'編集・並べ替えを終了':'編集・並べ替え';
   E('arrangeButton').setAttribute('aria-pressed',String(sorting.on));E('arrangeButton').disabled=sorting.saving;
   E('reload').disabled=sorting.saving||sorting.refreshing;
   E('hubLayout').classList.toggle('is-arranging',sorting.on);
@@ -529,7 +707,7 @@ function showIssues(data){
   if(data.warningCount>(data.warnings||[]).length)list.append(el('li','','ほか '+(data.warningCount-data.warnings.length)+'件'));
 }
 function load(){
-  if(sorting.saving||sorting.refreshing)return;
+  if(sorting.saving||sorting.refreshing||editing.busy)return;
   sorting.refreshing=true;
   const token=++store.token;E('reload').disabled=true;E('content').setAttribute('aria-busy','true');
   showStatus('スプレッドシートからリンクを読み込み中…');

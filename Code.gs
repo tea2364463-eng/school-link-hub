@@ -1,6 +1,5 @@
 /**
- * 学校リンクハブ：閲覧専用Webアプリ。
- * 登録・並べ替えは管理用スプレッドシートで行う。
+ * 学校リンクハブ：閲覧と管理者による登録・編集・並べ替え。
  */
 const HUB_BOOK_PROPERTY_ = 'SCHOOL_LINK_HUB_SPREADSHEET_ID';
 const HUB_MAX_ROWS_ = 3000;
@@ -72,13 +71,19 @@ function hubCheckHeaders_(sheet,def) {
 }
 
 function hubNormalizeEmail_(email){return String(email||'').trim().toLowerCase();}
-function hubCanEdit_(){
+function hubEditStatus_(){
   try {
-    const user=hubNormalizeEmail_(Session.getActiveUser().getEmail());
     const admin=hubNormalizeEmail_(PropertiesService.getScriptProperties().getProperty(HUB_ADMIN_PROPERTY_));
-    return !!user&&!!admin&&user===admin;
-  }catch(error){return false;}
+    const user=hubNormalizeEmail_(Session.getActiveUser().getEmail());
+    if(!admin)return 'setup';
+    if(!user)return 'identity';
+    return user===admin?'admin':'viewer';
+  }catch(error){return 'identity';}
 }
+function hubCanEdit_(){return hubEditStatus_()==='admin';}
+function hubValidUrl_(x){return x.length<=1800&&/^https:\/\/(?:[a-z0-9-]+\.)+[a-z0-9-]+(?::[0-9]{1,5})?(?=[/?#]|$)[^\s\\\x00-\x1f\x7f]*$/i.test(x);}
+function hubYes_(x){return ['true','on','1','はい','yes','✓'].includes(String(x??'').trim().toLowerCase());}
+function hubEnabled_(x){return !String(x??'').trim()||hubYes_(x);}
 
 function hubRead_(id){
   const book=SpreadsheetApp.openById(id), table={}, tabs={};
@@ -102,14 +107,28 @@ function hubRevision_(table){
     .map(n=>(n&255).toString(16).padStart(2,'0')).join('');
 }
 
-function hubResponse_(table,canEdit){
-  return {ok:true,...hubNormalize_(table),canEdit,revision:canEdit?hubRevision_(table):null};
+function hubResponse_(table,canEdit,editStatus){
+  const visible=hubNormalize_(table);
+  const response={ok:true,...visible,canEdit,editStatus:editStatus||(canEdit?'admin':'viewer'),revision:canEdit?hubRevision_(table):null};
+  if(canEdit){
+    const detail=hubNormalize_({
+      folders:table.folders.map(row=>row.some(x=>String(x??'').trim())?[...row.slice(0,4),true]:row),
+      links:table.links.map(row=>row.some(x=>String(x??'').trim())?[...row.slice(0,8),true]:row),
+      sets:[],items:[]
+    },true);
+    const visibleFolder=new Set(visible.folders.map(x=>x.id)), visibleLink=new Set(visible.links.map(x=>x.id));
+    response.editor={
+      folders:detail.folders.map(({row,order,...item})=>({...item,enabled:hubEnabled_(table.folders[row][4]),visible:visibleFolder.has(item.id)})),
+      links:detail.links.map(({row,order,tags,...item})=>({...item,tags:String(table.links[row][5]??''),enabled:hubEnabled_(table.links[row][8]),visible:visibleLink.has(item.id)}))
+    };
+  }
+  return response;
 }
 
 function getSchoolLinkHub() {
   const id=PropertiesService.getScriptProperties().getProperty(HUB_BOOK_PROPERTY_);
   if(!id)return {ok:false,error:'管理用スプレッドシートから setupSchoolLinkHub を実行してください。'};
-  try {return hubResponse_(hubRead_(id).table,hubCanEdit_());}
+  try {const status=hubEditStatus_();return hubResponse_(hubRead_(id).table,status==='admin',status);}
   catch (error) {
     const m=String(error?.message||'');
     const safe=/^「(?:フォルダ|リンク|リンクセット|セット内リンク)」(?:タブが|の入力行が|の見出しが)/.test(m);
@@ -187,14 +206,88 @@ function moveSchoolHubItem(move){
   finally{if(locked)lock.releaseLock();}
 }
 
+
+/** ブラウザからの登録・編集。IDは固定し、非表示でも登録行は残す。 */
+function saveSchoolHubItem(change){
+  if(!hubCanEdit_())return {ok:false,error:'登録・編集は、初期設定を実行した管理者だけが使えます。'};
+  if(!change||!['folder','link'].includes(change.kind)||typeof change.revision!=='string'||typeof change.id!=='string')
+    return {ok:false,error:'編集する項目が不明です。'};
+  const folder=change.kind==='folder';
+  const val=(x,max)=>typeof x==='string'&&x.trim().length<=max&&!/^\s*=/.test(x)?x.trim():null;
+  const title=val(change.title,160), parent=val(change.parent,64), url=folder?'':val(change.url,1800);
+  const desc=folder?'':val(change.description,600), tags=folder?'':val(change.tags,400);
+  const idOK=x=>/^[A-Za-z0-9_-]{1,64}$/.test(x);
+  if(!title||parent===null||(parent&&!idOK(parent))||desc===null||tags===null||
+    typeof change.enabled!=='boolean'||(!folder&&typeof change.pinned!=='boolean')||(change.id&&!idOK(change.id)))
+    return {ok:false,error:'名前・入力欄を確認してください。数式として始まる入力は使えません。'};
+  if(!folder&&(!url||!hubValidUrl_(url)))return {ok:false,error:'https:// から始まるリンク先を入力してください。'};
+  const bookId=PropertiesService.getScriptProperties().getProperty(HUB_BOOK_PROPERTY_);
+  if(!bookId)return {ok:false,error:'初期設定が必要です。'};
+  const lock=LockService.getScriptLock();let locked=false;
+  try{
+    lock.waitLock(15000);locked=true;
+    const {table,tabs}=hubRead_(bookId);
+    if(hubRevision_(table)!==change.revision)return {ok:false,stale:true,error:'別の場所で更新されました。入力内容を残したまま「最新を取得」して確認してください。'};
+    const key=folder?'folders':'links', rows=table[key], sheet=tabs[key], creating=!change.id;
+    const keyOf=x=>String(x??'').trim();
+    const matches=rows.map((row,i)=>keyOf(row[0])===change.id?i:-1).filter(i=>i>=0);
+    if(!creating&&matches.length!==1)return {ok:false,error:'項目が見つからないか、IDが重複しています。シートを確認してください。'};
+    if(creating&&rows.length>=HUB_MAX_ROWS_)return {ok:false,error:'登録上限に達しました。管理用シートを確認してください。'};
+    const index=creating?rows.length:matches[0], prior=creating?null:rows[index];
+    const id=creating?(folder?'f-':'l-')+Utilities.getUuid():change.id;
+    if(creating&&rows.some(row=>keyOf(row[0])===id))return {ok:false,error:'IDを作成できませんでした。もう一度お試しください。'};
+    const parents=new Map(), seenDuplicate=new Set();
+    table.folders.forEach(row=>{
+      const k=keyOf(row[0]);if(!idOK(k)||!keyOf(row[1]))return;
+      if(parents.has(k))seenDuplicate.add(k);
+      parents.set(k,keyOf(row[2]));
+    });
+    const seen=new Set(folder?[id]:[]);
+    for(let step=parent;step;step=parents.get(step)){
+      if(!parents.has(step)||seenDuplicate.has(step))return {ok:false,error:'移動先のフォルダが見つからないか重複しています。'};
+      if(seen.has(step))return {ok:false,error:'フォルダを自分自身やその下位フォルダに入れることはできません。'};
+      seen.add(step);
+    }
+    const parentCol=folder?2:3,orderCol=folder?3:7;
+    let rank=prior?.[orderCol];
+    if(creating||keyOf(prior[parentCol])!==parent){
+      let last=0;
+      rows.forEach((row,i)=>{
+        if(!keyOf(row[0])||keyOf(row[parentCol])!==parent)return;
+        const raw=keyOf(row[orderCol]);
+        last=Math.max(last,raw&&Number.isFinite(Number(raw))?Number(raw):10000+i);
+      });
+      rank=last+10;
+      if(!Number.isFinite(rank)||rank<=last)return {ok:false,error:'表示順をシートで調整してからもう一度お試しください。'};
+    }
+    const update=folder?[id,title,parent,rank,change.enabled]:[id,title,url,parent,desc,tags,change.pinned,rank,change.enabled];
+    let range;
+    if(creating){
+      if(sheet.getMaxRows()<index+2)sheet.insertRowsAfter(sheet.getMaxRows(),index+2-sheet.getMaxRows());
+      range=sheet.getRange(index+2,1,1,update.length);
+    }else{
+      range=sheet.getRange(index+2,2,1,update.length-1);
+      if(range.getFormulas()[0].some(Boolean))return {ok:false,error:'この行には数式があり、アプリからは上書きできません。シートで編集してください。'};
+    }
+    try{range.setValues([creating?update:update.slice(1)]);SpreadsheetApp.flush();}
+    catch(error){
+      try{range.setValues([creating?update.map(()=>''):prior.slice(1)]);SpreadsheetApp.flush();}
+      catch(rollback){return {ok:false,stale:true,error:'保存状態を確認できませんでした。「最新を取得」で確認してください。'};}
+      return {ok:false,error:'保存できなかったため、変更前の状態に戻しました。'};
+    }
+    rows[index]=update;
+    return {...hubResponse_(table,true),savedId:id};
+  }catch(error){return {ok:false,error:'保存できませんでした。少し待ってから再試行してください。'};}
+  finally{if(locked)lock.releaseLock();}
+}
+
 function hubNormalize_(table,detailed=false) {
   const messages=[];
   const note=(tab,i,message)=>messages.push(tab+' '+(i+2)+'行目：'+message);
   const val=(x)=>String(x==null?'':x).trim();
-  const yes=x=>['true','on','1','はい','yes','✓'].includes(val(x).toLowerCase());
-  const active=x=>!val(x)||yes(x);
+  const yes=hubYes_,active=hubEnabled_;
   const idOk=x=>/^[A-Za-z0-9_-]{1,64}$/.test(x);
-  const urlOk=x=>x.length<=1800&&/^https:\/\/(?:[a-z0-9-]+\.)+[a-z0-9-]+(?::[0-9]{1,5})?(?=[/?#]|$)[^\s\\\x00-\x1f\x7f]*$/i.test(x);
+  const urlOk=hubValidUrl_;
   const order=(x,i)=>(val(x)&&Number.isFinite(Number(x)))?Number(x):10000+i;
   const sorter=(a,b)=>a.order-b.order||a.row-b.row;
   const nonempty=row=>row.some(x=>val(x));

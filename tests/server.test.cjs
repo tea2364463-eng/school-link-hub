@@ -8,17 +8,18 @@ const code=fs.readFileSync(path.join(__dirname,'..','Code.gs'),'utf8');
 
 function harness(){
   const sheets=new Map(), props=new Map();
-  const stats={writes:0,flush:0,opens:0};
+  const stats={writes:0,flush:0,opens:0};let uuid=0;
   const ident={active:'admin@school.invalid',effective:'admin@school.invalid'};
   function makeSheet(name,rows=[]){
     const sheet={
       rows,
-      getLastRow:()=>rows.length,
+      getLastRow:()=>rows.length,getMaxRows:()=>Math.max(rows.length,1000),
       getRange(r,c,n=1,w=1){
         const range={
           setValues(v){stats.writes++;v.forEach((raw,i)=>{const out=rows[r-1+i]||[];raw.forEach((x,j)=>out[c-1+j]=x);rows[r-1+i]=out;});return range;},
           getValues(){return Array.from({length:n},(_,i)=>Array.from({length:w},(_,j)=>rows[r-1+i]?.[c-1+j]??''));},
           setValue(v){return range.setValues([[v]]);},getFormula(){return String(rows[r-1]?.[c-1]||'').startsWith('=')?rows[r-1][c-1]:'';},
+          getFormulas(){return range.getValues().map(row=>row.map(x=>String(x).startsWith('=')?x:''));},
           getDisplayValues(){return Array.from({length:n},(_,i)=>Array.from({length:w},(_,j)=>String(rows[r-1+i]?.[c-1+j]??'')));},
           setFontWeight(){return range;},setBackground(){return range;},setFontColor(){return range;}
         };return range;
@@ -33,7 +34,7 @@ function harness(){
     PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k)||null,setProperty:(k,v)=>props.set(k,v)})},
     LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
     Session:{getActiveUser:()=>({getEmail:()=>ident.active}),getEffectiveUser:()=>({getEmail:()=>ident.effective})},
-    Utilities:{DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'},computeDigest:(algorithm,value)=>Array.from(crypto.createHash(algorithm).update(value,'utf8').digest())},
+    Utilities:{getUuid:()=>String(++uuid).padStart(36,'0'),DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'},computeDigest:(algorithm,value)=>Array.from(crypto.createHash(algorithm).update(value,'utf8').digest())},
     console:{info(){}}
   });
   vm.runInContext(code,globals);
@@ -147,4 +148,47 @@ test('reordering among equal sort values preserves list ordering and rejects for
   const view=g.getSchoolLinkHub();
   assert.match(g.moveSchoolHubItem({kind:'link',id:'sample-study',place:'before',target:'sample-slide',revision:view.revision}).error,/数式/);
   assert.equal(rows[2][7],'=SUM(1,2)');
+});
+
+function save(g,kind,values={}){
+  return g.saveSchoolHubItem({kind,id:'',title:'新規',parent:'',url:'https://example.org/new',description:'',tags:'',enabled:true,pinned:false,
+    revision:g.getSchoolLinkHub().revision,...values});
+}
+test('authorized creation, move through edit, hidden restore, preserve stable IDs and sets',()=>{
+  const {g,sheets}=harness();
+  g.setupSchoolLinkHub();
+  const f=save(g,'folder',{title:'実験',parent:'science'});assert.equal(f.ok,true);assert.ok(f.savedId.startsWith('f-'));
+  const l=save(g,'link',{title:'測定',parent:f.savedId,pinned:true});
+  assert.equal(l.ok,true);assert.ok(l.links.some(x=>x.id===l.savedId&&x.folder===f.savedId&&x.pinned));
+  const edit=save(g,'link',{id:'sample-slide',title:'改題',parent:f.savedId,description:'教材',tags:'前線、投影'});
+  assert.equal(edit.ok,true);assert.equal(edit.savedId,'sample-slide');assert.equal(edit.sets[0].entries[0].linkId,'sample-slide');
+  const hidden=save(g,'folder',{id:f.savedId,title:'実験',parent:'science',enabled:false});assert.equal(hidden.ok,true);
+  assert.ok(!hidden.links.some(x=>x.id===l.savedId));assert.ok(hidden.editor.links.some(x=>x.id===l.savedId&&x.enabled===true&&x.visible===false));
+  const restored=save(g,'folder',{id:f.savedId,title:'実験',parent:'science',enabled:true});assert.equal(restored.ok,true);assert.ok(restored.links.some(x=>x.id===l.savedId));
+  assert.equal(sheets.get('リンク').rows.length,5);
+});
+test('viewer does not receive hidden records and cannot send mutations even when server is owner',()=>{
+  const {g,ident,stats}=harness();
+  g.setupSchoolLinkHub();
+  save(g,'link',{title:'非表示教材',enabled:false});
+  const admin=g.getSchoolLinkHub();assert.equal(admin.editStatus,'admin');
+  const writes=stats.writes;
+  ident.active='';
+  const anonymous=g.getSchoolLinkHub();assert.equal(anonymous.editStatus,'identity');assert.equal(anonymous.editor,undefined);
+  assert.equal(JSON.stringify(anonymous).includes('非表示教材'),false);
+  assert.equal(save(g,'link',{revision:admin.revision}).ok,false);assert.equal(stats.writes,writes);
+  ident.active='other@school.invalid';
+  assert.equal(g.getSchoolLinkHub().editStatus,'viewer');
+  assert.equal(save(g,'link',{revision:admin.revision}).ok,false);assert.equal(stats.writes,writes);
+});
+test('stale write, formula text, unsafe URLs, parent cycle and formula-backed rows are rejected',()=>{
+  const {g,sheets,stats}=harness();
+  g.setupSchoolLinkHub(); const prev=g.getSchoolLinkHub().revision;
+  sheets.get('リンク').rows[1][1]='外部から変更';const writes=stats.writes;
+  assert.equal(save(g,'link',{revision:prev}).stale,true);
+  for(const values of [{title:' =SUM(1,2)'},{description:'=A1'},{url:'javascript:alert(1)'},{parent:'nope'}])assert.equal(save(g,'link',values).ok,false);
+  assert.equal(save(g,'folder',{id:'science',parent:'weather'}).ok,false);
+  assert.equal(save(g,'folder',{id:'science',parent:'science'}).ok,false);
+  sheets.get('リンク').rows[1][4]='=A1';
+  const x=save(g,'link',{id:'sample-slide',parent:'weather'});assert.match(x.error,/数式/);assert.equal(stats.writes,writes);
 });
