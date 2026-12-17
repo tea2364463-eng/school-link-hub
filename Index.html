@@ -115,6 +115,11 @@ h1{margin:0;font-size:clamp(1.25rem,3vw,1.8rem);line-height:1.23}h2{margin:0;fon
 .edit-row{margin-left:auto;flex:none;font-size:.82rem;padding:3px 9px;min-height:32px}
 .sort-row strong{flex:1}
 #editDialog{width:min(520px,calc(100% - 24px));max-height:calc(100% - 24px);padding:clamp(14px,4vw,24px);border:1px solid var(--line);border-radius:13px;color:var(--ink)}
+.edit-actions .danger,.delete-confirm .danger{border:1px solid #9b342a;background:white;color:#8b3026;border-radius:7px;padding:6px 11px;min-height:36px;font-weight:700}
+.edit-actions #editDelete{margin-right:auto}
+.delete-confirm{background:#fff6f5;border:1px solid #e6aaa3;border-radius:8px;padding:10px 12px;color:#742c25;overflow-wrap:anywhere}
+.delete-confirm p{margin:0 0 8px}
+.delete-confirm .danger{background:#923a30;color:white}
 #editDialog::backdrop{background:#112d42aa}
 #editForm{display:grid;gap:10px}
 .edit-field{display:grid;gap:4px;font-weight:650;min-width:0}
@@ -188,7 +193,15 @@ h1{margin:0;font-size:clamp(1.25rem,3vw,1.8rem);line-height:1.23}h2{margin:0;fon
     <label class="edit-check"><input type="checkbox" id="editEnabled">一覧に表示する</label>
     <p class="edit-context">非表示はリンク先の共有権限を変更しません。フォルダを非表示にすると中身も一覧に出なくなります。</p>
     <p class="edit-message" id="editMessage" role="alert" hidden></p>
-    <div class="edit-actions">
+    <section id="deleteConfirm" class="delete-confirm" aria-labelledby="deleteText" hidden>
+      <p id="deleteText"></p>
+      <div class="edit-actions">
+        <button type="button" id="deleteBack">削除をやめる</button>
+        <button type="button" id="deleteSubmit" class="danger">削除する</button>
+      </div>
+    </section>
+    <div class="edit-actions" id="editActionBar">
+      <button type="button" id="editDelete" class="danger" hidden>削除</button>
       <button type="button" id="editRefresh" hidden>最新を取得</button>
       <button type="button" id="editCancel">キャンセル</button>
       <button type="submit" id="editSave" class="primary">保存</button>
@@ -583,14 +596,17 @@ function editBusy(busy){
   editing.busy=busy;
   for(const x of E('editForm').querySelectorAll('input,select,textarea,button'))x.disabled=busy;
   E('editUrl').disabled=busy||editing.kind==='folder';
-  E('editSave').disabled=busy||editing.stale;
+  E('editSave').disabled=busy||editing.stale||editing.confirming;
+  E('editDelete').disabled=busy||editing.stale;
+  E('deleteSubmit').textContent=busy?'削除中…':'削除する';
   E('editSave').textContent=busy?'処理中…':'保存';
 }
 function openEditor(kind,id=''){
   if(!store.data.canEdit||sorting.saving||sorting.refreshing||editing.busy)return;
   const item=id?editorList(kind).find(x=>x.id===id):null;
   if(id&&!item)return;
-  Object.assign(editing,{kind,id,active:document.activeElement,stale:false,revision:store.data.revision});
+  Object.assign(editing,{kind,id,active:document.activeElement,stale:false,confirming:false,revision:store.data.revision});
+  E('editDelete').hidden=!id;E('deleteConfirm').hidden=true;E('editActionBar').hidden=false;
   const link=kind==='link';
   E('editHeading').textContent=(link?'リンク':'フォルダ')+(id?'を編集':'を追加');
   E('editName').value=item?.title||'';
@@ -623,7 +639,43 @@ function editRefresh(){
 E('addFolder').onclick=()=>openEditor('folder');E('addLink').onclick=()=>openEditor('link');
 E('editRefresh').onclick=editRefresh;
 E('editCancel').onclick=()=>E('editDialog').close();
-E('editDialog').addEventListener('cancel',e=>{if(editing.busy)e.preventDefault();});
+
+function stopDelete(restoreFocus=true){
+  editing.confirming=false;E('deleteConfirm').hidden=true;E('editActionBar').hidden=false;
+  editBusy(false);
+  if(restoreFocus)(editing.stale?E('editRefresh'):E('editDelete')).focus();
+}
+E('editDelete').onclick=()=>{
+  if(editing.busy||editing.stale||!editing.id)return;
+  const item=editorList(editing.kind).find(x=>x.id===editing.id);
+  if(!item)return;
+  editing.confirming=true;editFeedback('');editBusy(false);
+  const notice=editing.kind==='folder'?'中身があるフォルダは削除できません。':'リンクセットに入っている場合は、セットからも外れます。リンク先のファイルは削除されません。';
+  E('deleteText').textContent='「'+item.title+'」を削除しますか？ '+notice;
+  E('editActionBar').hidden=true;E('deleteConfirm').hidden=false;E('deleteBack').focus();
+};
+E('deleteBack').onclick=()=>stopDelete();
+E('deleteSubmit').onclick=()=>{
+  if(!editing.confirming||editing.busy||editing.stale)return;
+  editFeedback('');editBusy(true);
+  const done=d=>{
+    if(!d?.ok){
+      editing.stale=!!d?.stale;
+      stopDelete(false);editFeedback(d?.error||'削除できませんでした。一覧を更新して確認してください。',editing.stale);
+      (editing.stale?E('editRefresh'):E('editDelete')).focus();return;
+    }
+    stopDelete(false);store.data=d;rebuild();showIssues(d);
+    sorting.selection=null;sorting.notice='削除しました。';sorting.error=false;
+    render();E('editDialog').close();E('editToast').textContent='削除しました。';
+  };
+  try{google.script.run.withSuccessHandler(done).withFailureHandler(()=>done({stale:true,error:'削除結果を確認できませんでした。「最新を取得」して確認してください。'}))
+    .deleteSchoolHubItem({kind:editing.kind,id:editing.id,revision:editing.revision});}
+  catch(error){done(null);}
+};
+E('editDialog').addEventListener('cancel',e=>{
+  if(editing.busy||editing.confirming)e.preventDefault();
+  if(!editing.busy&&editing.confirming)stopDelete();
+});
 E('editDialog').addEventListener('close',()=>{
   const previous=editing.active;editing.active=null;
   if(previous?.isConnected){previous.focus();return;}
@@ -632,7 +684,7 @@ E('editDialog').addEventListener('close',()=>{
 });
 E('editForm').onsubmit=e=>{
   e.preventDefault();
-  if(editing.busy||editing.stale)return;
+  if(editing.busy||editing.stale||editing.confirming)return;
   if(E('editParent').selectedOptions[0]?.disabled){editFeedback('移動先を選び直してください。');return;}
   const request={kind:editing.kind,id:editing.id,revision:editing.revision,title:E('editName').value,
     parent:E('editParent').value,url:E('editUrl').value,description:E('editDescription').value,

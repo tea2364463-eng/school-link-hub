@@ -102,7 +102,7 @@ function hubRead_(id){
 }
 
 function hubRevision_(table){
-  const raw=JSON.stringify([table.folders,table.links]);
+  const raw=JSON.stringify([table.folders,table.links,table.items]);
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,raw,Utilities.Charset.UTF_8)
     .map(n=>(n&255).toString(16).padStart(2,'0')).join('');
 }
@@ -278,6 +278,50 @@ function saveSchoolHubItem(change){
     rows[index]=update;
     return {...hubResponse_(table,true),savedId:id};
   }catch(error){return {ok:false,error:'保存できませんでした。少し待ってから再試行してください。'};}
+  finally{if(locked)lock.releaseLock();}
+}
+
+
+/** 項目の管理列だけ消す。フォルダの連鎖削除とリンク先ファイルの削除はしない。 */
+function deleteSchoolHubItem(change){
+  if(!hubCanEdit_())return {ok:false,error:'削除は、初期設定を実行した管理者だけが使えます。'};
+  if(!change||!['folder','link'].includes(change.kind)||typeof change.id!=='string'||
+     !/^[A-Za-z0-9_-]{1,64}$/.test(change.id)||typeof change.revision!=='string')
+    return {ok:false,error:'削除する項目を指定してください。'};
+  const bookId=PropertiesService.getScriptProperties().getProperty(HUB_BOOK_PROPERTY_);
+  if(!bookId)return {ok:false,error:'初期設定が必要です。'};
+  const lock=LockService.getScriptLock();let locked=false;
+  try{
+    lock.waitLock(15000);locked=true;
+    const {table,tabs}=hubRead_(bookId);
+    if(hubRevision_(table)!==change.revision)return {ok:false,stale:true,error:'一覧が更新されました。「最新を取得」してから、削除する項目を確認してください。'};
+    const folder=change.kind==='folder',key=folder?'folders':'links',rows=table[key],id=change.id;
+    const val=x=>String(x??'').trim();
+    const matches=rows.map((row,i)=>val(row[0])===id?i:-1).filter(i=>i>=0);
+    if(matches.length!==1)return {ok:false,error:'項目が見つからないか、IDが重複しています。シートを確認してください。'};
+    if(folder&&(table.folders.some(row=>val(row[2])===id)||table.links.some(row=>val(row[3])===id)))
+      return {ok:false,error:'中にフォルダまたはリンクがあります。非表示のものも含め、別の場所に移動してから削除してください。'};
+    const index=matches[0];
+    const removal=(k,i)=>{
+      const values=table[k][i];
+      return {range:tabs[k].getRange(i+2,1,1,values.length),values};
+    };
+    const cells=[removal(key,index)];
+    if(!folder)table.items.forEach((row,i)=>{if(val(row[1])===id)cells.push(removal('items',i));});
+    if(cells.some(x=>x.range.getFormulas()[0].some(Boolean)))
+      return {ok:false,error:'削除対象に数式があるため、アプリからは削除していません。管理用シートで確認してください。'};
+    const applied=[];
+    try{
+      cells.forEach(x=>{applied.push(x);x.range.clearContent();});
+      SpreadsheetApp.flush();
+    }catch(error){
+      try{applied.reverse().forEach(x=>x.range.setValues([x.values]));SpreadsheetApp.flush();}
+      catch(rollback){return {ok:false,stale:true,error:'削除結果を確認できませんでした。「最新を取得」し、管理用シートも確認してください。'};}
+      return {ok:false,error:'削除できなかったため、変更前の状態に戻しました。'};
+    }
+    try{return {...hubResponse_(hubRead_(bookId).table,true),deletedId:id};}
+    catch(error){return {ok:false,stale:true,error:'削除後の一覧を取得できませんでした。「最新を取得」で確認してください。'};}
+  }catch(error){return {ok:false,error:'削除できませんでした。少し待ってから再試行してください。'};}
   finally{if(locked)lock.releaseLock();}
 }
 

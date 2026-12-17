@@ -13,10 +13,11 @@ function harness(){
   function makeSheet(name,rows=[]){
     const sheet={
       rows,
-      getLastRow:()=>rows.length,getMaxRows:()=>Math.max(rows.length,1000),
+      getLastRow:()=>{for(let i=rows.length-1;i>=0;i--)if(rows[i]?.some(x=>x!==''&&x!=null))return i+1;return 0;},getMaxRows:()=>Math.max(rows.length,1000),
       getRange(r,c,n=1,w=1){
         const range={
           setValues(v){stats.writes++;v.forEach((raw,i)=>{const out=rows[r-1+i]||[];raw.forEach((x,j)=>out[c-1+j]=x);rows[r-1+i]=out;});return range;},
+          clearContent(){return range.setValues([Array(w).fill('')]);},
           getValues(){return Array.from({length:n},(_,i)=>Array.from({length:w},(_,j)=>rows[r-1+i]?.[c-1+j]??''));},
           setValue(v){return range.setValues([[v]]);},getFormula(){return String(rows[r-1]?.[c-1]||'').startsWith('=')?rows[r-1][c-1]:'';},
           getFormulas(){return range.getValues().map(row=>row.map(x=>String(x).startsWith('=')?x:''));},
@@ -191,4 +192,38 @@ test('stale write, formula text, unsafe URLs, parent cycle and formula-backed ro
   assert.equal(save(g,'folder',{id:'science',parent:'science'}).ok,false);
   sheets.get('リンク').rows[1][4]='=A1';
   const x=save(g,'link',{id:'sample-slide',parent:'weather'});assert.match(x.error,/数式/);assert.equal(stats.writes,writes);
+});
+
+test('admin deletes a link and its set membership without deleting other links or the set',()=>{
+  const {g,sheets}=harness();g.setupSchoolLinkHub();
+  const prev=g.getSchoolLinkHub();
+  const result=g.deleteSchoolHubItem({kind:'link',id:'sample-slide',revision:prev.revision});
+  assert.equal(result.ok,true);assert.equal(result.deletedId,'sample-slide');
+  assert.equal(result.links.some(l=>l.id==='sample-slide'),false);
+  assert.equal(result.sets[0].entries[0].linkId,'sample-study');
+  assert.equal(result.sets[0].entries.length,1);assert.equal(sheets.get('リンク').rows[1][0],'');
+  assert.equal(g.getSchoolLinkHub().revision,result.revision);
+  assert.equal(save(g,'link',{title:'削除後の登録',revision:result.revision}).ok,true);
+});
+test('nonempty and hidden children protect folders, while an empty folder can be deleted',()=>{
+  const {g}=harness();g.setupSchoolLinkHub();
+  const e=save(g,'folder',{title:'空き'});
+  const child=save(g,'link',{title:'見えないリンク',parent:e.savedId,enabled:false});
+  assert.match(g.deleteSchoolHubItem({kind:'folder',id:e.savedId,revision:child.revision}).error,/中に/);
+  const removed=g.deleteSchoolHubItem({kind:'link',id:child.savedId,revision:child.revision});
+  assert.equal(removed.ok,true);
+  const cleaned=g.deleteSchoolHubItem({kind:'folder',id:e.savedId,revision:removed.revision});
+  assert.equal(cleaned.ok,true);assert.equal(g.getSchoolLinkHub().revision,cleaned.revision);
+});
+test('delete rejects viewers, changed set memberships, and formulas before clearing anything',()=>{
+  const {g,sheets,ident,stats}=harness();g.setupSchoolLinkHub();
+  const req={kind:'link',id:'sample-slide',revision:g.getSchoolLinkHub().revision};
+  const before=stats.writes;
+  ident.active='';assert.equal(g.deleteSchoolHubItem(req).ok,false);
+  ident.active=ident.effective;
+  sheets.get('セット内リンク').rows[1][3]='外から更新';
+  assert.equal(g.deleteSchoolHubItem(req).stale,true);
+  sheets.get('セット内リンク').rows[1][3]='=A1';
+  const retry=g.deleteSchoolHubItem({...req,revision:g.getSchoolLinkHub().revision});
+  assert.match(retry.error,/数式/);assert.equal(stats.writes,before);
 });
